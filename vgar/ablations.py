@@ -18,6 +18,7 @@ ROWS = [
     ("abl_objK_grid", "objects: global 32-depth grid"),
     ("abl_objK_4", "objects: 4 slices per object"),
     ("abl_objK_8", "objects: 8 slices per object"),
+    ("abl_objK_16", "objects: 16 slices per object"),
     ("abl_K_4", "planes: 4-depth global grid"),
     ("abl_K_8", "planes: 8-depth global grid"),
     ("abl_K_16", "planes: 16-depth global grid"),
@@ -35,7 +36,7 @@ def load(tag, cond):
 lines = ["# Ablations", "",
          "3 px boundary-band AP, mean over the 8 leave-one-scene-out test scenes. Each cell: soft opacity B2 "
          "(training-free, recomputed with that run's slices) / U-Net, and in brackets the number of scenes where "
-         "that U-Net beats the main run's B2. Defaults: all 10 inputs, 32-depth global grid, 16 slices per object.", ""]
+         "that U-Net beats the main run's B2. Defaults: all 10 inputs, 32-depth global grid for planes, exact one-pass A(p, z_v) for objects.", ""]
 for subset in ["planes", "objects"]:
     lines += [f"## {subset}", "", "| Variant | " + " | ".join(n for _, n in CONDS) + " |", "|---|" + "---|" * len(CONDS)]
     for tag, name in ROWS:
