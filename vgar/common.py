@@ -34,11 +34,48 @@ def test_dataset(cfg):
     return load_dataset(cfg, train=False)
 
 
-def make_camera(ds, idx):
+# Pose-error levels for the sensitivity test: (translation cm, rotation deg). SplatLoc reports median
+# 0.95 cm / 0.18 deg on Replica, between levels 1 and 2.
+POSE_LEVELS = {0: (0.0, 0.0), 1: (0.5, 0.1), 2: (1.0, 0.2), 3: (2.0, 0.4), 4: (5.0, 1.0)}
+
+
+def parse_cond(cond):
+    """'rgbd_occ_pose2' -> map 'rgbd_occ', config base 'rgbd', pose level 2 (no suffix -> level 0)."""
+    level = 0
+    if "_pose" in cond:
+        cond, lv = cond.rsplit("_pose", 1)
+        level = int(lv)
+    return cond, cond.split("_")[0], level
+
+
+def pose_delta(scene, view, level):
+    """Deterministic camera-frame perturbation: rotation by exactly r deg about a random axis and a
+    translation of exactly t cm in a random direction (seeded by scene, view, level)."""
+    import zlib
+    t_cm, r_deg = POSE_LEVELS[level]
+    d = np.eye(4, dtype=np.float32)
+    if level == 0:
+        return d
+    rng = np.random.default_rng(zlib.crc32(f"pose/{scene}/{view}/{level}".encode()))
+    ax = rng.normal(size=3); ax /= np.linalg.norm(ax)
+    th = np.radians(r_deg)
+    K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+    d[:3, :3] = np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * K @ K
+    tv = rng.normal(size=3); tv /= np.linalg.norm(tv)
+    d[:3, 3] = tv * t_cm / 100.0
+    return d
+
+
+def make_camera(ds, idx, delta=None):
+    """Camera for frame idx. `delta` (4x4, camera frame) perturbs the pose used for RENDERING the map;
+    the returned GT depth always belongs to the true pose (it defines the occlusion labels)."""
     proj = getProjectionMatrix2(znear=0.01, zfar=100.0, fx=ds.fx, fy=ds.fy, cx=ds.cx, cy=ds.cy,
                                 W=ds.width, H=ds.height).transpose(0, 1)
     ret = ds[idx]
-    cam = Camera.init_from_pose(idx, ds, ret["w2c"].to(ds.device), proj)
+    w2c = ret["w2c"].to(ds.device)
+    if delta is not None:
+        w2c = torch.as_tensor(delta, dtype=w2c.dtype, device=w2c.device) @ w2c
+    cam = Camera.init_from_pose(idx, ds, w2c, proj)
     gt_rgb = ret["rgb"].permute(2, 0, 1).float().cuda()
     gt_depth = torch.as_tensor(np.asarray(ret["depth"]), dtype=torch.float32, device="cuda")
     return cam, gt_rgb, gt_depth

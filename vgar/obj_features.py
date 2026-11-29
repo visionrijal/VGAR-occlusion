@@ -18,7 +18,7 @@ import time
 import numpy as np
 import torch
 
-from common import ROOT, clip_opacity, clipped_opacity, load_model, make_camera, test_dataset, view_depth
+from common import ROOT, parse_cond, pose_delta, clip_opacity, clipped_opacity, load_model, make_camera, test_dataset, view_depth
 
 K_DENSE = 16
 SUBSETS = {4: [0, 5, 10, 15], 8: [0, 2, 4, 6, 9, 11, 13, 15], 16: list(range(16))}
@@ -40,9 +40,10 @@ def main(scene, cond):
         print(f"{scene}/{cond}: object features exist, skipping")
         return
     meta = json.load(open(os.path.join(d, "meta.json")))
+    map_cond, base_cfg, level = parse_cond(cond)
     ob = np.load(os.path.join(ROOT, "objects", f"{scene}.npz"))
     zv_all, views = ob["zv_mm"], ob["view"]
-    cfg, pc = load_model(f"configs/vgar/{scene}_{cond.split('_')[0]}.yaml", cond)  # rgbd_occ etc. reuse the base config
+    cfg, pc = load_model(f"configs/vgar/{scene}_{base_cfg}.yaml", map_cond)  # rgbd_occ etc. reuse the base config
     ds = test_dataset(cfg)
     N, H, W = zv_all.shape
     out = {k: np.lib.format.open_memmap(os.path.join(d, f"A_obj_K{k}.npy"), "w+", np.float16, (N, H, W)) for k in SUBSETS}
@@ -52,7 +53,7 @@ def main(scene, cond):
     for j in range(N):
         if views[j] != cur_view:
             cur_view = int(views[j])
-            cam, _, _ = make_camera(ds, cur_view)
+            cam, _, _ = make_camera(ds, cur_view, pose_delta(scene, cur_view, level) if level else None)
             z = view_depth(cam, pc.get_xyz)
         zv = zv_all[j].astype(np.float32) / 1000
         sil = zv > 0

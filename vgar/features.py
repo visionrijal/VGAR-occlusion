@@ -8,6 +8,7 @@ learned model read the same numbers:
   sigma   [V,H,W]   f16  depth spread along the ray
   rgb     [V,3,H,W] u8   ordinary colour render of the map
   gt_mm   [V,H,W]   u16  ground-truth depth in mm (labels only)
+  cam_rgb [V,3,H,W] u8   live camera image at the true pose (differs from rgb when the render pose is perturbed)
 The grid has 32 depths: 28 log-spaced in [0.3, 8] m plus the plane depths 1, 1.5, 2, 3 m, so plane
 masks get A exactly; object masks interpolate between neighbouring slices (vgar/data.py).
 
@@ -23,7 +24,7 @@ import numpy as np
 import torch
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # before common.py changes the working dir
-from common import ROOT, clipped_opacity, load_model, make_camera, ray_stats, render_rgb, test_dataset
+from common import ROOT, parse_cond, pose_delta, clipped_opacity, load_model, make_camera, ray_stats, render_rgb, test_dataset
 
 PLANES = [1.0, 1.5, 2.0, 3.0]
 Z_GRID = sorted(set(np.round(np.geomspace(0.3, 8.0, 28), 4).tolist()) | set(PLANES))
@@ -35,7 +36,8 @@ def main(scene, cond):
         print(f"{scene}/{cond}: features exist, skipping")
         return
     os.makedirs(out, exist_ok=True)
-    cfg, pc = load_model(f"configs/vgar/{scene}_{cond.split('_')[0]}.yaml", cond)  # rgbd_occ etc. reuse the base config
+    map_cond, base_cfg, level = parse_cond(cond)
+    cfg, pc = load_model(f"configs/vgar/{scene}_{base_cfg}.yaml", map_cond)  # rgbd_occ etc. reuse the base config
     ds = test_dataset(cfg)
     views = list(range(0, ds.num_imgs, 10))
     V, K, H, W = len(views), len(Z_GRID), ds.height, ds.width
@@ -44,10 +46,11 @@ def main(scene, cond):
         "atot": np.zeros((V, H, W), np.float16), "D": np.zeros((V, H, W), np.float16),
         "sigma": np.zeros((V, H, W), np.float16), "rgb": np.zeros((V, 3, H, W), np.uint8),
         "gt_mm": np.zeros((V, H, W), np.uint16),
+        "cam_rgb": np.zeros((V, 3, H, W), np.uint8),  # live camera image at the TRUE pose
     }
     t_stats, t_slices, quality = [], [], []
     for i, idx in enumerate(views):
-        cam, gt_rgb, gt_d = make_camera(ds, idx)
+        cam, gt_rgb, gt_d = make_camera(ds, idx, pose_delta(scene, idx, level) if level else None)
         torch.cuda.synchronize(); t0 = time.perf_counter()
         st = ray_stats(cam, pc)
         torch.cuda.synchronize(); t1 = time.perf_counter()
@@ -67,11 +70,12 @@ def main(scene, cond):
                             depth_med_cm=100 * err.median().item(), within_5cm=(err < 0.05).float().mean().item(),
                             low_coverage=(st["A"] < 0.5)[valid].float().mean().item()))
         arr["gt_mm"][i] = (gt_d * 1000).round().clamp(0, 65535).cpu().numpy().astype(np.uint16)
+        arr["cam_rgb"][i] = (gt_rgb.clamp(0, 1) * 255).round().byte().cpu().numpy()
     arr["slices"].flush()
     for k, a in arr.items():
         if k != "slices":
             np.save(os.path.join(out, f"{k}.npy"), a)
-    meta = dict(scene=scene, cond=cond, views=views, z_grid=Z_GRID, planes=PLANES, H=H, W=W,
+    meta = dict(scene=scene, cond=cond, map=map_cond, pose_level=level, views=views, z_grid=Z_GRID, planes=PLANES, H=H, W=W,
                 n_gaussians=int(pc.get_xyz.shape[0]),
                 ms_stats_pass=round(1000 * float(np.median(t_stats)), 3),
                 ms_per_slice=round(1000 * float(np.median(t_slices)), 3),

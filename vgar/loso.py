@@ -43,6 +43,7 @@ p.add_argument("--iters", type=int, default=6000)
 p.add_argument("--batch", type=int, default=16)
 p.add_argument("--crop", type=int, default=256)
 p.add_argument("--tag", default="main")
+p.add_argument("--test_cond", default=None, help="features for the test scene (default --cond), e.g. rgbd_pose2")
 p.add_argument("--seed", type=int, default=0)
 p.add_argument("--smoke", action="store_true")
 p.add_argument("--preload", action="store_true")
@@ -65,7 +66,7 @@ else:
     train_scenes = [s for s in SCENES if s != args.test]
     sds = [SceneData(args.cond, s, args.K, args.preload, args.objK) for s in train_scenes]
     train = [(sd, s) for sd in sds for s in sd.samples]
-    test_sd = SceneData(args.cond, args.test, args.K, args.preload, args.objK)
+    test_sd = SceneData(args.test_cond or args.cond, args.test, args.K, args.preload, args.objK)
     test_samples = test_sd.samples
 # hold out 10% of training *views* (per scene) for threshold selection
 val_keys = {(sd.scene, vi) for sd in {id(x[0]): x[0] for x in train}.values()
@@ -254,7 +255,7 @@ def calib(pr, y, w, bins=15):
     return dict(brier=round(brier, 4), ece=round(float(e / w.sum()), 4))
 
 
-res = dict(cond=args.cond, test=args.test, train=train_scenes, tag=args.tag, feats=args.feats, K=args.K, objK=args.objK,
+res = dict(cond=args.cond, test_cond=args.test_cond or args.cond, test=args.test, train=train_scenes, tag=args.tag, feats=args.feats, K=args.K, objK=args.objK,
            models=models, thresholds={k: round(v, 5) for k, v in thr.items()}, info=info,
            n_test_samples=len(test_samples), n_planes=sum(s[0] == "plane" for s in test_samples),
            n_objects=sum(s[0] == "object" for s in test_samples),
@@ -283,7 +284,7 @@ for vi in np.unique(cat["view"]):
                                          for m in METHODS}
 res["minutes"] = round((time.time() - t_start) / 60, 2)
 
-out = os.path.join(REPO, "results", args.tag + ("_smoke" if args.smoke else ""), args.cond, f"{args.test}.json")
+out = os.path.join(REPO, "results", args.tag + ("_smoke" if args.smoke else ""), args.test_cond or args.cond, f"{args.test}.json")
 os.makedirs(os.path.dirname(out), exist_ok=True)
 json.dump(res, open(out, "w"), indent=1)
 for subset in res["results"]:

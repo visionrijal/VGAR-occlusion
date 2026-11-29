@@ -28,6 +28,8 @@ FEATURE_SETS = {  # ablations: which input channels the learned models see
     "depth_only": ["margin", "margin_n", "sigma", "z_v", "M_v"],
     "opacity_only": ["A_zv", "A_tot", "z_v", "M_v"],
     "no_rgb": FEATURES[:7],
+    # pose-error test: also the live camera image (true pose), so misaligned renders can be corrected
+    "all_cam": FEATURES + ["cam_r", "cam_g", "cam_b"],
 }
 PIXEL_FEATURES = ["A_zv", "A_tot", "margin", "margin_n", "sigma", "z_v"]  # per-pixel models (no RGB)
 
@@ -57,6 +59,8 @@ class SceneData:
         self.D = np.where(self.atot > 1e-3, D, 1e3).astype(np.float32)  # no geometry -> nothing in front
         self.sigma = np.load(os.path.join(d, "sigma.npy")).astype(np.float32)
         self.rgb = np.load(os.path.join(d, "rgb.npy"))
+        cp = os.path.join(d, "cam_rgb.npy")
+        self.cam_rgb = np.load(cp) if os.path.exists(cp) else None
         self.gt = np.load(os.path.join(d, "gt_mm.npy")).astype(np.float32) / 1000.0
         self.views = self.meta["views"]
         vidx = {v: i for i, v in enumerate(self.views)}
@@ -126,6 +130,9 @@ class SceneData:
         }
         rgb = self.rgb[vi, :, ys, xs].astype(np.float32) / 255
         feats.update(r=rgb[0], g=rgb[1], b=rgb[2])
+        if self.cam_rgb is not None:
+            cam = self.cam_rgb[vi, :, ys, xs].astype(np.float32) / 255
+            feats.update(cam_r=cam[0], cam_g=cam[1], cam_b=cam[2])
         u8 = np.ones((3, 3), np.uint8)
         vis = valid & ~occ
         edge = cv2.dilate((valid & occ).astype(np.uint8), u8).astype(bool) & cv2.dilate(vis.astype(np.uint8), u8).astype(bool)
