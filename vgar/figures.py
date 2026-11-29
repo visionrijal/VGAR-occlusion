@@ -229,9 +229,46 @@ def fig_finetune():
     save(fig, "fig_finetune")
 
 
+def fig_pose():
+    """AP vs camera pose error (original RGB-D map). U-Net variants use an ordinal aqua ramp
+    (trained on exact poses -> trained with pose error -> plus the true-pose camera image)."""
+    levels = ["0", "0.5 cm\n0.1°", "1 cm\n0.2°", "2 cm\n0.4°", "5 cm\n1°"]
+    series = [("B0", "main", "B0", METHOD["B0"][1], "o", "-", "Depth test (B0)"),
+              ("B2", "main", "B2", METHOD["B2"][1], "s", "-", "Soft opacity (B2)"),
+              ("Uc", "pose_clean", "UNet", "#7fdcc6", "^", "-", "U-Net, exact-pose training"),
+              ("Un", "pose_noisy", "UNet", "#00b894", "v", "-", "U-Net, pose-error training"),
+              ("Uk", "pose_cam", "UNet", "#00775f", "D", "-", "U-Net, pose-error training + camera image")]
+    fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.6), sharey=True)
+    for ax, sub in zip(axes, ["planes", "objects"]):
+        for key, tag, m, col, mk, ls, name in series:
+            ys = []
+            for L in range(5):
+                if L == 0:
+                    R = load("main", "rgbd")
+                else:
+                    R = load("pose_clean" if key in ("B0", "B2") else tag, f"rgbd_pose{L}")
+                ys.append(np.mean([r["results"][sub]["band3"][m]["AP"] for r in R.values()]) if R else np.nan)
+            if key in ("Un", "Uk"):
+                ys[0] = np.nan  # not trained at level 0
+            ax.plot(range(5), ys, color=col, marker=mk, ms=4.5, mec="white", mew=0.6, ls=ls, label=name, zorder=3)
+        ax.axvline(2, color="#999999", lw=0.8, ls=":", zorder=1)
+        from matplotlib.transforms import blended_transform_factory
+        ax.text(2.06, 0.04, "SplatLoc's\nmedian error", fontsize=6.5, color="#555555", va="bottom",
+                transform=blended_transform_factory(ax.transData, ax.transAxes))
+        ax.set_xticks(range(5)); ax.set_xticklabels(levels)
+        ax.set_xlabel("Camera pose error (translation, rotation)")
+        ax.set_title({"planes": "Depth planes", "objects": "Placed objects"}[sub], color=INK)
+        grid(ax)
+    axes[0].set_ylabel("AP within 3 px of the occlusion boundary")
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.1), handletextpad=0.3)
+    fig.tight_layout()
+    save(fig, "fig_pose")
+
+
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     for name, f in [("main", fig_main), ("gain", fig_gain), ("ablation", fig_ablation), ("qual", fig_qual),
-                    ("finetune", fig_finetune)]:
+                    ("finetune", fig_finetune), ("pose", fig_pose)]:
         if which in (name, "all"):
             f()
