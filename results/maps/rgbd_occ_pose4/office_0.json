@@ -1,0 +1,14 @@
+{
+ "scene": "office_0",
+ "cond": "rgbd_occ_pose4",
+ "n_gaussians": 363686,
+ "ms_stats_pass": 3.187,
+ "ms_per_slice": 2.184,
+ "gpu": "NVIDIA A100 80GB PCIe",
+ "quality": {
+  "psnr": 23.1142,
+  "depth_med_cm": 2.8705,
+  "within_5cm": 0.784,
+  "low_coverage": 0.0032
+ }
+}

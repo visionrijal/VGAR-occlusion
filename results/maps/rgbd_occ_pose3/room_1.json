@@ -1,0 +1,14 @@
+{
+ "scene": "room_1",
+ "cond": "rgbd_occ_pose3",
+ "n_gaussians": 391262,
+ "ms_stats_pass": 3.368,
+ "ms_per_slice": 2.327,
+ "gpu": "NVIDIA A100 80GB PCIe",
+ "quality": {
+  "psnr": 21.9295,
+  "depth_med_cm": 1.4474,
+  "within_5cm": 0.9155,
+  "low_coverage": 0.0093
+ }
+}
